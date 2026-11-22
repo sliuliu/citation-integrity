@@ -372,3 +372,31 @@ citations, including 21 of 24 gold IRRELEVANT (and 20 ACC, 19-23 N_ACC), which i
 On citations with gold in the top-20, the selection keeps 0.55 (K=5) / 0.59 (K=10) of that gold, and 0.30 / 0.28 of the kept
 sentences are gold, against 0.06 in the full top-20. One K=5 selection failed by naming sentence 20 of 0-19 (fell back to all 20).
 select10 vs top-20 with irr>=15: macro -0.000 [-0.093, +0.090]. N_ACC F1 unchanged by every variant.
+
+### Test, run once each for the variant chosen on dev (agent start `none`, select K=10), 2026-11-21
+
+CARC jobs 14308971 (select K=10) and 14308972 (agent none), 606/606 each. `llm_threeclass_compare.py --runs improved-topk_top20
+select10-topk_top20 agent-none`, bootstrap over the 20 test articles.
+
+| Run | Micro | Macro | N_ACC F1 | IRR P / R / F1 | AUC | Macro irr>=15 |
+|---|---:|---:|---:|---:|---:|---:|
+| MonoT5 top-20 (main) | 0.637 | 0.574 | 0.545 | 0.56 / 0.38 / 0.45 | 0.725 | 0.596 |
+| agent, start none (605 parsed) | 0.640 | 0.600 | 0.524 | 0.50 / 0.60 / 0.55 | 0.704 | 0.574 |
+| select K=10 (604 parsed) | 0.594 | 0.530 | 0.481 | 0.35 / 0.48 / 0.40 | 0.695 | 0.543 |
+
+Paired differences:
+- agent - released ckpt: macro +0.084 [+0.011, +0.156], N_ACC F1 +0.093 [+0.016, +0.178], micro +0.054 [-0.002, +0.112]
+- agent - MonoT5 top-20: macro +0.027 [-0.042, +0.102], N_ACC F1 -0.021 [-0.071, +0.029], micro +0.003 [-0.036, +0.045]
+- select10 - released ckpt: macro +0.013 [-0.061, +0.087], N_ACC F1 +0.050 [-0.038, +0.137]
+- MonoT5 top-20 - select10: macro +0.044 [-0.027, +0.111], N_ACC F1 +0.064 [+0.009, +0.127], micro +0.043 [+0.002, +0.085]
+- agent - select10: macro +0.071 [+0.023, +0.113], micro +0.046 [+0.013, +0.080]
+- with irr>=15 on both: agent - top-20 macro -0.022 [-0.086, +0.034]; top-20 - select10 macro +0.053 [-0.003, +0.108]
+
+Agent on test: 5.1 calls on average (median 4; 2,180 search, 878 read), 134 citations kept calling after the 8-call limit,
+14.7 distinct sentences seen. Its macro gain over the top-20 comes from IRRELEVANT (F1 0.45 -> 0.55) and is not significant;
+N_ACC F1 and AUC are slightly lower. The dev ranking held: the agent ties the fixed top-20.
+Select K=10 on test: empty selections for 131 of 606 citations (dev 60 of 316): 40 of the 50 gold IRRELEVANT, but also 49
+ACCURATE and 42 NOT_ACCURATE. After an empty selection the judge answers NOT_ACCURATE 67 times and IRRELEVANT 63 times (dev:
+23 / 37), so the empty-selection signal for IRRELEVANT did not carry over, and the 49 ACCURATE citations with nothing kept are
+lost. The dev gain of K=10 (+0.026, interval including zero) was noise; on test it is the worst variant and significantly below
+the top-20 on N_ACC F1.

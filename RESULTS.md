@@ -19,8 +19,9 @@ papers, because citations of one paper share their evidence. Details and every c
    .09.
 4. **OVERSIMPLIFY stays unsolved.** Every method is near chance unless it is given only the
    annotator-chosen gold sentences.
-5. **Letting the LLM gather or filter its own evidence ties the fixed top-20 on dev.** The one test run
-   still pending is select-then-judge with K=10.
+5. **Letting the LLM gather or filter its own evidence does not beat the fixed top-20.** A search agent
+   ties it on test. Filtering the top-20 down to ≤10 sentences looked best on dev but was the worst on
+   test.
 
 ## 1. Reproduction
 
@@ -109,25 +110,61 @@ Complete gold coverage is not enough: the gold sentences only help when nothing 
 the distractors hurt, or the annotators' choice of evidence (made while knowing the label) carries
 information. These two explanations cannot yet be separated.
 
-## 5. Letting the LLM choose its evidence (dev only, gpt-oss-20b)
+## 5. Letting the LLM choose its evidence (gpt-oss-20b)
+
+Two ideas were tried:
+- **Agent** (after MedExAgent): the model searches the whole cited paper with search/read tools before
+  judging.
+- **Select-then-judge**: the model first keeps at most K sentences of the top-20, then judges with only
+  those.
+
+Each variant was compared on dev first. Only the best start and the best K then went to test, once each.
+
+**Dev** (316 citations, 10 papers):
 
 | Method | Micro | Macro | N_ACC F1 | IRR F1 | AUC |
 |---|---:|---:|---:|---:|---:|
 | Fixed MonoT5 top-20 | 0.668 | 0.609 | 0.60 | 0.49 | 0.736 |
-| Agent with search/read tools over the whole paper (after MedExAgent) | 0.655 | 0.608 | 0.58 | 0.52 | 0.708 |
-| Same agent, starting from the top-20 | 0.649 | 0.596 | 0.56 | 0.50 | 0.694 |
+| Agent, starting from the title only | 0.655 | 0.608 | 0.58 | 0.52 | 0.708 |
+| Agent, starting from the top-20 | 0.649 | 0.596 | 0.56 | 0.50 | 0.694 |
 | Select ≤5 of the top-20, then judge | 0.639 | 0.596 | 0.57 | 0.51 | 0.743 |
-| **Select ≤10 of the top-20, then judge** | 0.665 | **0.635** | 0.60 | **0.58** | 0.742 |
+| Select ≤10 of the top-20, then judge | 0.665 | 0.635 | 0.60 | 0.58 | 0.742 |
 
-Dev has only 10 papers, so every difference from the fixed top-20 has an interval that includes zero.
+**Test** (606 citations, 20 papers), for the two variants chosen on dev:
 
+| Method | Micro | Macro | N_ACC F1 | IRR F1 | AUC |
+|---|---:|---:|---:|---:|---:|
+| Fixed MonoT5 top-20 | 0.637 | 0.574 | **0.545** | 0.45 | **0.725** |
+| Agent, starting from the title only | **0.640** | **0.600** | 0.524 | **0.55** | 0.704 |
+| Select ≤10 of the top-20, then judge | 0.594 | 0.530 | 0.481 | 0.40 | 0.695 |
+
+Paired against the fixed top-20 on test:
+
+| | Macro | N_ACC F1 | Micro |
+|---|---|---|---|
+| Agent | +0.027 [-0.042, +0.102] | -0.021 [-0.071, +0.029] | +0.003 [-0.036, +0.045] |
+| Select ≤10 | -0.044 [-0.111, +0.027] | **-0.064 [-0.127, -0.009]** | **-0.043 [-0.085, -0.002]** |
+
+- **The agent ties the fixed top-20.** It is slightly higher on micro, macro and IRRELEVANT F1, and
+  slightly lower on NOT_ACCURATE F1 and AUC. None of these differences is significant.
+  - **The gain is a shift from NOT_ACCURATE to IRRELEVANT.** ACCURATE barely changes (F1 .72 vs .73).
+    The agent answers IRRELEVANT more often: IRRELEVANT recall rises from .38 to .60, and
+    NOT_ACCURATE recall falls from .74 to .66.
+  - **The dev-fixed IRRELEVANT threshold closes most of the gap.** With irr≥15, the top-20 run reaches
+    macro .596 (the agent: .600). With the rule applied to both, the agent is −.022 [−.086, +.034].
+  - **Against the released checkpoint, the agent is significantly better.** Macro is +.084
+    [+.011, +.156] and N_ACC F1 is +.093, much like the top-20 run.
 - **The agent finds no more gold than MonoT5.** Its gold coverage is .51, against .50 for MonoT5 at the
   same number of sentences. Replaying its queries through Pyserini BM25 does not help either.
 - **Selection makes the evidence denser but less complete.** The share of gold among the kept sentences
   rises from 6% to about 30%, but about 40% of the gold that was in the top-20 is dropped.
-- **K=10 gains only on IRRELEVANT.** An empty selection works as an IRRELEVANT signal: 21 of the 24
-  IRRELEVANT citations get one. NOT_ACCURATE does not change.
-- **Pending:** the test run for K=10.
+- **The dev gain of select ≤10 did not hold on test.** On dev it came from IRRELEVANT: 21 of the 24
+  IRRELEVANT citations got an empty selection, and the judge then mostly answered IRRELEVANT. On test,
+  empty selections are more common (131 of 606, including 49 ACCURATE). The judge splits them between
+  NOT_ACCURATE (67) and IRRELEVANT (63), so the signal is lost and the ACCURATE ones are counted wrong.
+  It is the only variant significantly worse than the top-20 on N_ACC F1.
+- **Dev is too small to choose with.** The dev difference for select ≤10 was +.026 with an interval that
+  included zero. Picking it anyway turned out to be picking noise.
 
 ## Limitations and open questions
 
