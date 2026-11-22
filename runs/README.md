@@ -400,3 +400,34 @@ ACCURATE and 42 NOT_ACCURATE. After an empty selection the judge answers NOT_ACC
 23 / 37), so the empty-selection signal for IRRELEVANT did not carry over, and the 49 ACCURATE citations with nothing kept are
 lost. The dev gain of K=10 (+0.026, interval including zero) was noise; on test it is the worst variant and significantly below
 the top-20 on N_ACC F1.
+
+## Equal-weight ensemble of the LLM runs (`scripts/llm_ensemble.py`), no new model calls, 2026-11-21
+
+Each member's three scores are normalised to sum 1 and averaged; label = argmax; nothing fitted. Member sets fixed before
+the ensembles were scored (each member's own test scores were already known): `all` = every run with dev and test outputs
+on the improved prompt and MonoT5 top-20 (gpt-oss fixed top-20, gpt-oss agent none, gpt-oss select K=10, Qwen3.8-27B,
+MedGemma 27B); `no-medgemma` = without MedGemma, the worst model on dev. gpt-oss's stated label and the argmax of its own
+scores differ on 20/316 dev and 39/606 test citations, so "score argmax" of the main run is shown to separate the two effects.
+
+| | Dev micro | Dev macro | Dev N_ACC | Dev AUC | Test micro | Test macro | Test N_ACC | Test IRR F1 | Test AUC |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| gpt-oss top-20 (main, stated label) | 0.668 | 0.609 | 0.599 | 0.736 | 0.637 | 0.574 | 0.545 | 0.452 | 0.725 |
+| gpt-oss top-20, irr>=15 | 0.671 | 0.635 | 0.594 | 0.736 | 0.639 | 0.596 | 0.536 | 0.529 | 0.725 |
+| gpt-oss top-20, score argmax | 0.690 | 0.618 | 0.590 | 0.736 | 0.655 | 0.579 | 0.530 | 0.452 | 0.725 |
+| ensemble all | 0.696 | 0.629 | 0.596 | 0.799 | 0.655 | 0.549 | 0.534 | 0.351 | 0.766 |
+| **ensemble no-medgemma** | 0.712 | 0.670 | 0.601 | 0.804 | **0.686** | **0.631** | 0.543 | 0.568 | **0.774** |
+| team NLI (3 seeds, PubMedBERT top-20) | | | | | 0.682 | 0.577 | 0.445 | 0.490 | 0.718 |
+
+The irr>=15 rule hurts the ensembles on dev (averaging raises IRRELEVANT scores), so it is not used for them.
+Test, paired over the 20 articles:
+- no-medgemma - gpt-oss main: micro +0.050 [+0.020, +0.079], macro +0.057 [+0.007, +0.107], N_ACC -0.003 [-0.050, +0.038],
+  IRR F1 +0.116 [-0.033, +0.246], AUC +0.049 [+0.019, +0.085]
+- no-medgemma - gpt-oss score argmax: micro +0.031 [+0.002, +0.062], macro +0.052 [-0.003, +0.105], AUC +0.049
+- no-medgemma - gpt-oss irr>=15 (both with the rule): macro +0.005 [-0.047, +0.060], micro +0.028 [-0.007, +0.066]
+- no-medgemma - released ckpt: micro +0.101 [+0.047, +0.148], macro +0.115 [+0.061, +0.163], N_ACC +0.111 [+0.039, +0.185],
+  IRR F1 +0.145 [+0.032, +0.275]
+- no-medgemma - team NLI: micro +0.005 [-0.039, +0.049], macro +0.054 [-0.007, +0.121], N_ACC +0.098 [+0.006, +0.183],
+  AUC +0.056 [-0.001, +0.115]
+- all - gpt-oss main: macro -0.024 [-0.078, +0.037], AUC +0.042 [+0.009, +0.079] (MedGemma drags IRRELEVANT down)
+AUC gains on both splits and both sets; the macro gain needs MedGemma left out and mostly comes from IRRELEVANT, where the
+dev-fixed threshold on the main run gets about as far.

@@ -18,6 +18,8 @@ Choose the prompt on dev; test is judged once per prompt and evidence pair:
   python llm_threeclass.py --model Qwen/Qwen3.8-27B --prompt improved --evidence topk/top20 --split dev
   python llm_threeclass.py --analyze
 Other models reuse the prompt chosen with gpt-oss-20b on dev.
+Train (features for a stacker fitted by cross-validation on train, llm_stack.py), in parallel jobs:
+  python llm_threeclass.py --prompt improved --evidence topk/top20 --split train --shards 6 --shard 0
 """
 import argparse
 import glob
@@ -186,11 +188,21 @@ def gold_label(claim):
     return labels.pop() if labels else "IRRELEVANT"
 
 
+def in_prompt(claim, prompt_text):
+    "True for a citation quoted in the prompt's examples (some 12 consecutive words of its citing text appear there)."
+    norm = lambda s: re.sub(r"[^a-z0-9]+", " ", re.sub(r"<\|[a-z_]+\|>", "", s.lower())).strip()
+    words, text = norm(claim["claim"]).split(), norm(prompt_text)
+    return any(" ".join(words[i:i + 12]) in text for i in range(max(1, len(words) - 11)))
+
+
 def build(prompt, evidence, split):
-    "Requests in file order. The gold label is kept aside, never in the messages."
+    """Requests in file order. The gold label is kept aside, never in the messages. On train, the citations quoted
+    as examples in the prompt (8 for the improved prompt, none on dev or test) are left out."""
     docs = {d["doc_id"]: d["abstract"] for d in read_jsonl(ROOT / "data" / evidence / "corpus.jsonl")}
     requests = []
     for c in read_jsonl(ROOT / "data" / evidence / f"claims_{split}.jsonl"):
+        if split == "train" and in_prompt(c, PAPER_TASK if prompt == "paper" else IMPROVED_INSTRUCTIONS):
+            continue
         sentences = " ".join(f"[{i}] {s}" for i, s in enumerate(docs[c["cited_doc_ids"][0]]))
         case = f"# Test Case\n<context>\n{c['claim']}\n</context>\n\n<evidence>\n{sentences}\n</evidence>"
         if prompt == "paper":
@@ -280,9 +292,11 @@ def judge(model, tok, req, prompt, model_name, effort, max_new_tokens, seed):
 def run(args):
     out = out_dir(args.model)
     out.mkdir(parents=True, exist_ok=True)
-    path = out / f"{args.split}-{args.prompt}-{args.evidence.replace('/', '_')}.jsonl"
+    part = f".part{args.shard}of{args.shards}" if args.shards > 1 else ""
+    path = out / f"{args.split}-{args.prompt}-{args.evidence.replace('/', '_')}{part}.jsonl"
     done = {r["id"] for r in read_jsonl(path)} if path.exists() else set()
-    todo = [r for r in build(args.prompt, args.evidence, args.split) if r["id"] not in done][: args.limit]
+    requests = build(args.prompt, args.evidence, args.split)[args.shard::args.shards]
+    todo = [r for r in requests if r["id"] not in done][: args.limit]
     print(f"{args.model} {path.name}: {len(done)} already done, {len(todo)} to run", flush=True)
     model, tok = load(args.model)
     max_new_tokens = args.max_new_tokens or MODELS[args.model]["max_new_tokens"]
@@ -336,7 +350,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--prompt", choices=["paper", "improved"])
     ap.add_argument("--evidence", help="dataset under data/, e.g. topk/top20")
-    ap.add_argument("--split", choices=["dev", "test"])
+    ap.add_argument("--split", choices=["train", "dev", "test"])
+    ap.add_argument("--shards", type=int, default=1, help="split the requests into N interleaved parts, one per job")
+    ap.add_argument("--shard", type=int, default=0, help="which part, 0..N-1; output file gets .part<i>of<N>")
     ap.add_argument("--model", default="openai/gpt-oss-20b", choices=list(MODELS))
     ap.add_argument("--effort", default="medium", choices=["low", "medium", "high"])
     ap.add_argument("--max-new-tokens", type=int, default=None, help="default: per model, see MODELS")

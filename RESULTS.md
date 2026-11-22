@@ -22,6 +22,9 @@ papers, because citations of one paper share their evidence. Details and every c
 5. **Letting the LLM gather or filter its own evidence does not beat the fixed top-20.** A search agent
    ties it on test. Filtering the top-20 down to ≤10 sentences looked best on dev but was the worst on
    test.
+6. **Averaging the LLM runs gives the best scores.** An equal-weight average of four LLM runs reaches
+   micro .686 / macro .631 on test, against .586 / .516 for the paper's best model. It also raises
+   AUC significantly over the single gpt-oss run (.774 vs .725).
 
 ## 1. Reproduction
 
@@ -165,6 +168,38 @@ Paired against the fixed top-20 on test:
   It is the only variant significantly worse than the top-20 on N_ACC F1.
 - **Dev is too small to choose with.** The dev difference for select ≤10 was +.026 with an interval that
   included zero. Picking it anyway turned out to be picking noise.
+
+## 6. Averaging the LLM runs
+
+The LLM runs above disagree in useful ways: the agent leans to IRRELEVANT, the fixed top-20 to
+NOT_ACCURATE, and Qwen ranks best. Averaging their scores with equal weights needs no new model calls
+and fits nothing, so dev cannot pick noise.
+
+Two member sets were fixed before the averages were scored:
+- **All:** every run on both dev and test with our prompt and MonoT5 top-20 (gpt-oss fixed top-20,
+  gpt-oss agent, gpt-oss select ≤10, Qwen, MedGemma).
+- **Without MedGemma:** the same, minus the worst model on dev.
+
+| Test | Micro | Macro | N_ACC F1 | IRR F1 | AUC |
+|---|---:|---:|---:|---:|---:|
+| Released MultiVerS checkpoint | 0.586 | 0.516 | 0.431 | 0.423 | 0.616 |
+| Team NLI classifier (3 seeds, PubMedBERT top-20) | 0.682 | 0.577 | 0.445 | 0.490 | 0.718 |
+| gpt-oss-20b, fixed top-20 (main) | 0.637 | 0.574 | **0.545** | 0.452 | 0.725 |
+| Average, all five runs | 0.655 | 0.549 | 0.534 | 0.351 | 0.766 |
+| **Average, without MedGemma** | **0.686** | **0.631** | 0.543 | **0.568** | **0.774** |
+
+Paired against the main gpt-oss run on test, the average without MedGemma gains on micro (+.050
+[+.020, +.079]), macro (+.057 [+.007, +.107]) and AUC (+.049 [+.019, +.085]). NOT_ACCURATE F1 stays the
+same.
+
+- **Best result so far.** Against the released checkpoint it gains +.115 macro [+.061, +.163]. Against
+  the team's NLI classifier it is level on accuracy and higher on N_ACC F1 (+.098 [+.006, +.183]).
+- **AUC improves with either member set, on dev and test.** Averaging separates NOT_ACCURATE from
+  ACCURATE better than any single run.
+- **The macro gain needs MedGemma left out and comes mostly from IRRELEVANT.** With the dev-fixed
+  irr≥15 threshold applied to both, the average leads the main run by only +.005 on macro.
+- **Caveat on the member sets.** They were defined after each member's own test score was known. The
+  set without MedGemma was also better on dev (macro .670 vs .629).
 
 ## Limitations and open questions
 
