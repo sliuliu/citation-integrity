@@ -27,6 +27,7 @@ third-party code.
 | `upstream/multivers` | https://github.com/dwadden/multivers (commit a6ce033): MultiVerS code, `healthver.ckpt` |
 | `external/team-toolkit` | https://github.com/liuruida200-liu/CSCI544_Group23_Weeks1_2_Reproduction_Toolkit (commit 0ee9a36): PubMedBERT reranker |
 | `checkpoints/author/` | The authors' released `bestModel*.ckpt` |
+| `~/CiteAudit-teammate` | https://github.com/SapnilPatel/CiteAudit (commit 78ca76e): the team's NLI classifier predictions, used by `ensemble_methods.py` and `llm_stack.py` |
 
 Derived data under `data/` is rebuilt by the scripts:
 

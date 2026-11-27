@@ -22,9 +22,11 @@ papers, because citations of one paper share their evidence. Details and every c
 5. **Letting the LLM gather or filter its own evidence does not beat the fixed top-20.** A search agent
    ties it on test. Filtering the top-20 down to ≤10 sentences looked best on dev but was the worst on
    test.
-6. **Averaging the LLM runs gives the best scores.** An equal-weight average of four LLM runs reaches
-   micro .686 / macro .631 on test, against .586 / .516 for the paper's best model. It also raises
-   AUC significantly over the single gpt-oss run (.774 vs .725).
+6. **Averaging complementary methods gives the best scores.** No weights are fitted.
+   - gpt-oss + Qwen + the team's NLI classifier + MultiVerS reaches micro .726 and AUC .790 on test,
+     with N_ACC F1 .548.
+   - Averaging four LLM runs reaches the highest macro, .631.
+   - For comparison, the paper's best model has micro .586 and macro .516.
 
 ## 1. Reproduction
 
@@ -169,7 +171,7 @@ Paired against the fixed top-20 on test:
 - **Dev is too small to choose with.** The dev difference for select ≤10 was +.026 with an interval that
   included zero. Picking it anyway turned out to be picking noise.
 
-## 6. Averaging the LLM runs
+## 6. Averaging complementary methods
 
 The LLM runs above disagree in useful ways: the agent leans to IRRELEVANT, the fixed top-20 to
 NOT_ACCURATE, and Qwen ranks best. Averaging their scores with equal weights needs no new model calls
@@ -200,6 +202,44 @@ same.
   irr≥15 threshold applied to both, the average leads the main run by only +.005 on macro.
 - **Caveat on the member sets.** They were defined after each member's own test score was known. The
   set without MedGemma was also better on dev (macro .670 vs .629).
+
+**Across model families.** Here the average keeps one gpt-oss run (the main one) and adds methods that
+fail in different ways:
+- Qwen3.8-27B
+- The team's fine-tuned NLI classifier
+- MultiVerS retrained on train only
+
+The authors' MultiVerS recipe trains on train+dev, so it cannot be judged on dev and is left out. On
+dev, gpt-oss and MultiVerS are both wrong on only a quarter of the citations where either is wrong.
+
+| Test | Micro | Macro | N_ACC F1 | IRR F1 | AUC |
+|---|---:|---:|---:|---:|---:|
+| gpt-oss-20b, fixed top-20 (main) | 0.637 | 0.574 | 0.545 | 0.452 | 0.722 |
+| Team NLI classifier | 0.693 | 0.579 | 0.449 | 0.484 | 0.720 |
+| **gpt-oss + Qwen + team NLI + MultiVerS** | **0.726** | 0.616 | **0.548** | 0.468 | **0.790** |
+| gpt-oss + team NLI | 0.698 | 0.604 | 0.499 | 0.505 | 0.761 |
+
+- **The highest accuracy and AUC of any method.** Against the main gpt-oss run, micro is +.089
+  [+.048, +.137] and AUC +.068 [+.035, +.100]. Against the team's NLI classifier, N_ACC F1 is +.099
+  [+.017, +.189] and AUC +.070 [+.036, +.101].
+- **Against the released checkpoint, every measure is significantly better.** Micro is +.140, macro
+  +.100 and N_ACC F1 +.117.
+- **The weak spot is IRRELEVANT.** 31 of the 50 IRRELEVANT citations are labelled NOT_ACCURATE. This
+  is why macro (.616) stays below the LLM-only average (.631), although that difference is not
+  significant.
+- **Member set fixed on dev.** It was chosen before any test run, and the individual members' test
+  scores were already known. The team NLI's epoch was picked on dev.
+
+**Learning the weights instead.** We fitted a logistic regression on train to combine gpt-oss and the
+team NLI.
+- **Training data.** gpt-oss judged all 2,130 train citations; the 8 quoted in the prompt were left
+  out. The NLI side uses its out-of-fold train predictions.
+- **Selection.** Its two settings were chosen by cross-validation on train, then it was run on test
+  once.
+- **Result.** Test micro .677, macro .601, AUC .763. This is the same as the plain average of the same
+  two models (macro −.003 [−.052, +.044]) and below the four-family average on micro and AUC.
+- **Conclusion.** Fitted weights add nothing here. What helps is adding members that fail differently,
+  not tuning how much each one counts.
 
 ## Limitations and open questions
 

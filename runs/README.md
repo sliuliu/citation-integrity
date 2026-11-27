@@ -431,3 +431,61 @@ Test, paired over the 20 articles:
 - all - gpt-oss main: macro -0.024 [-0.078, +0.037], AUC +0.042 [+0.009, +0.079] (MedGemma drags IRRELEVANT down)
 AUC gains on both splits and both sets; the macro gain needs MedGemma left out and mostly comes from IRRELEVANT, where the
 dev-fixed threshold on the main run gets about as far.
+
+## Equal-weight average across model families (`scripts/ensemble_methods.py`), 2026-11-21
+
+One gpt-oss run (the main one, fixed top-20) plus methods of other families, each trained on train only or not trained:
+Qwen3.8-27B (same prompt and evidence), the team's fine-tuned DeBERTa NLI (CiteAudit `results/classification/release/preds_s{0,1,2}`,
+mean of 3 seeds, PubMedBERT top-20; epoch picked on dev), MultiVerS retrained on train only (runs/topk20-clean-*, last epoch,
+mean of 3 seeds). The authors' recipe (topk20-author-*) and the released checkpoint train on train+dev (dev macro .797 for
+the former), so they cannot be used on dev and are left out. LLM scores normalised to sum 1 (unparsed: uniform), classifier
+probabilities as they are; label = argmax of the mean. Sets fixed on dev before test: primary "gpt-oss + all three",
+secondary "gpt-oss + team-nli".
+
+Dev error overlap (both wrong / either wrong): gpt-oss with qwen 0.44, team-nli 0.39, multivers 0.25.
+
+| | Dev micro | Dev macro | Dev N_ACC | Dev AUC | Test micro | Test macro | Test N_ACC | Test IRR F1 | Test AUC |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| gpt-oss (main, stated label) | 0.668 | 0.609 | 0.599 | 0.740 | 0.637 | 0.574 | 0.545 | 0.452 | 0.722 |
+| qwen | 0.696 | 0.495 | 0.612 | 0.797 | 0.652 | 0.523 | 0.533 | 0.276 | 0.755 |
+| team-nli | 0.703 | 0.609 | 0.497 | 0.792 | 0.693 | 0.579 | 0.449 | 0.484 | 0.720 |
+| multivers (clean) | 0.579 | 0.489 | 0.381 | 0.631 | 0.597 | 0.517 | 0.442 | 0.400 | 0.639 |
+| **gpt-oss + all three** | 0.747 | 0.680 | 0.627 | 0.823 | **0.726** | 0.616 | **0.548** | 0.468 | **0.790** |
+| gpt-oss + team-nli | 0.699 | 0.633 | 0.532 | 0.798 | 0.698 | 0.604 | 0.499 | 0.505 | 0.761 |
+
+(AUC of the gpt-oss run is .722 here, not .725, because its scores are normalised before the margin is taken.)
+Test, paired over the 20 articles:
+- all four - gpt-oss main: micro +0.089 [+0.048, +0.137], macro +0.042 [-0.012, +0.090], N_ACC +0.003 [-0.061, +0.067], AUC
+  +0.068 [+0.035, +0.100]
+- all four - team-nli: micro +0.033 [-0.005, +0.074], macro +0.037 [-0.011, +0.085], N_ACC +0.099 [+0.017, +0.189], AUC +0.070
+  [+0.036, +0.101]
+- all four - released ckpt: micro +0.140 [+0.095, +0.181], macro +0.100 [+0.041, +0.162], N_ACC +0.117 [+0.027, +0.209]
+- all four - the LLM-run average (previous section): micro +0.040 [+0.000, +0.083], macro -0.015 [-0.081, +0.050], IRR F1
+  -0.101 [-0.250, +0.056], AUC +0.016 [-0.018, +0.049]
+- gpt-oss + team-nli - gpt-oss main: micro +0.061 [+0.024, +0.097], macro +0.030 [-0.004, +0.061], AUC +0.040 [+0.012, +0.069]
+All four, test confusion (rows gold ACC / N_ACC / IRR): [325 56 5] [69 97 4] [1 31 18]: IRRELEVANT recall is .36, most of
+the IRRELEVANT citations go to NOT_ACCURATE.
+
+## Stacking gpt-oss with the team NLI, fitted on train (`scripts/llm_stack.py`), 2026-11-26
+
+gpt-oss-20b judged train with the improved prompt and MonoT5 top-20 (CARC, 6 interleaved parts, about 64 s per citation; 2,130
+citations = 2,138 minus the 8 quoted as prompt examples; 2,122 end_turn, 8 max_tokens). Features: gpt-oss's normalised scores
+(3) and the team NLI probabilities (3), out-of-fold on train (CiteAudit v5/cv_nli_f*, article folds) and the mean of the 3
+final seeds on test (v5/final_nli_s*, test .682 / .577). Multinomial logistic regression; class_weight and C chosen by grouped
+5-fold CV on train (70 articles) by macro-F1, refitted on all of train, test once.
+
+Train CV (macro): gpt-oss alone 0.558, NLI alone 0.567, stack unweighted 0.575-0.587, balanced 0.596-0.598 (chosen: balanced,
+C=0.1; all six settings within 0.02).
+
+| Test | Micro | Macro | N_ACC F1 | IRR F1 | AUC |
+|---|---:|---:|---:|---:|---:|
+| gpt-oss main | 0.637 | 0.574 | 0.545 | 0.452 | 0.722 |
+| team NLI (v5 final) | 0.682 | 0.577 | 0.445 | 0.490 | 0.718 |
+| stack | 0.677 | 0.601 | 0.491 | 0.525 | 0.763 |
+
+Paired: stack - gpt-oss main micro +0.040 [+0.008, +0.075], macro +0.027 [-0.027, +0.079], N_ACC -0.054 [-0.108, +0.003], AUC
++0.041 [+0.006, +0.075]; stack - team NLI macro +0.024 [-0.021, +0.071], AUC +0.045 [+0.017, +0.075]; stack - equal-weight
+gpt-oss + team NLI (previous section) macro -0.003 [-0.052, +0.044], AUC +0.001 [-0.010, +0.011]; stack - equal-weight four
+families micro -0.050 [-0.093, -0.008], AUC -0.027 [-0.047, -0.007]. Confusion (rows ACC / N_ACC / IRR): [293 75 18] [63 85 22]
+[2 16 32]. Fitted weights give nothing over the plain average of the same two members; the balanced weighting moves errors
+into IRRELEVANT (recall .64) at the cost of ACCURATE and NOT_ACCURATE. The four-family average stays best.
